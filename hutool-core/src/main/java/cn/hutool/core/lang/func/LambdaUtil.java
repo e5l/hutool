@@ -55,6 +55,11 @@ public class LambdaUtil {
 	 * @author VampireAchao
 	 */
 	public static <R> Class<R> getRealClass(Func0<?> func) {
+		final KotlinLambdaMeta kotlinMeta = kotlinMetaOrNull(func);
+		if (null != kotlinMeta) {
+			//noinspection unchecked
+			return (Class<R>) kotlinMeta.getInstantiatedClass();
+		}
 		final SerializedLambda lambda = resolve(func);
 		checkLambdaTypeCanGetClass(lambda.getImplMethodKind());
 		return ClassUtil.loadClass(lambda.getImplClass());
@@ -93,7 +98,8 @@ public class LambdaUtil {
 	 * @return 函数名称
 	 */
 	public static <P> String getMethodName(Func1<P, ?> func) {
-		return resolve(func).getImplMethodName();
+		final KotlinLambdaMeta kotlinMeta = kotlinMetaOrNull(func);
+		return null != kotlinMeta ? kotlinMeta.getImplMethodName() : resolve(func).getImplMethodName();
 	}
 
 	/**
@@ -105,7 +111,8 @@ public class LambdaUtil {
 	 * @since 5.7.23
 	 */
 	public static <R> String getMethodName(Func0<R> func) {
-		return resolve(func).getImplMethodName();
+		final KotlinLambdaMeta kotlinMeta = kotlinMetaOrNull(func);
+		return null != kotlinMeta ? kotlinMeta.getImplMethodName() : resolve(func).getImplMethodName();
 	}
 
 	/**
@@ -131,6 +138,11 @@ public class LambdaUtil {
 	 * @author VampireAchao
 	 */
 	public static <P, R> Class<P> getRealClass(Func1<P, R> func) {
+		final KotlinLambdaMeta kotlinMeta = kotlinMetaOrNull(func);
+		if (null != kotlinMeta) {
+			//noinspection unchecked
+			return (Class<P>) kotlinMeta.getInstantiatedClass();
+		}
 		final SerializedLambda lambda = resolve(func);
 		checkLambdaTypeCanGetClass(lambda.getImplMethodKind());
 		final String instantiatedMethodType = lambda.getInstantiatedMethodType();
@@ -203,6 +215,23 @@ public class LambdaUtil {
 	 */
 	private static SerializedLambda _resolve(Serializable func) {
 		return cache.computeIfAbsent(func.getClass().getName(), (key) -> ReflectUtil.invoke(func, "writeReplace"));
+	}
+
+	/**
+	 * 尝试将 Kotlin 可调用引用（属性引用 {@code Entity::prop} 或 getter 方法引用 {@code JavaDO::getName}）
+	 * 解析为元信息；普通 Java 方法引用返回 {@code null}，由调用方走原有解析逻辑，行为保持不变。
+	 * <p>
+	 * Kotlin class-based SAM 包装类没有 writeReplace，需从其字段中查找被引用的 KProperty / KFunction；
+	 * 其余情况复用 {@link #_resolve(Serializable)}（含缓存）得到的 {@link SerializedLambda}。
+	 *
+	 * @param func 需要解析的 lambda 对象
+	 * @return Kotlin 元信息，非 Kotlin 引用时为 {@code null}
+	 */
+	private static KotlinLambdaMeta kotlinMetaOrNull(Serializable func) {
+		if (KotlinLambdaMeta.hasWriteReplace(func)) {
+			return KotlinLambdaMeta.ofSerializedLambda(_resolve(func));
+		}
+		return KotlinLambdaMeta.ofClassBasedSam(func);
 	}
 	//endregion
 }
